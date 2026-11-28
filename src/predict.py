@@ -1,105 +1,88 @@
-"""Інференс: завантаження артефакту та вердикт для текстів.
+"""CLI-скрипт для інференсу навченої моделі BiGRUClassifier.
 
-Приклади:
-    python src/predict.py "doesn't have any flaws" "never buying this again"
-    python src/predict.py --file reviews.txt            # один текст на рядок
-    python src/predict.py                               # smoke test на демо-фразах
-З коду:
-    from predict import SentimentPredictor
-    SentimentPredictor().predict(["great sound"])
+Приклади запуску:
+    python scripts/predict.py --text "great sound but battery is bad" "central bank raised rates"
+    python scripts/predict.py --input data/samples/sample_reviews.csv --output reports/sample_preds.csv
+    python scripts/predict.py   # інтерактивний режим
 """
 import argparse
-import os
+import json
 import sys
 from pathlib import Path
 
-sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-
-import numpy as np
 import pandas as pd
-import torch
-
-from common import CLASSES, assign_classes, binary_entropy, clean_text, describe_rule, predict_texts_generic
-from model import build_model
 
 ROOT = Path(__file__).resolve().parents[1]
-CKPT_VERSION = 1
+sys.path.append(str(ROOT))
 
-try:                                            # .env необов'язковий: MODEL_PATH, NEUTRAL_LO, NEUTRAL_HI
-    from dotenv import load_dotenv
-    load_dotenv(ROOT / ".env")
-except ImportError:
-    pass
-
-DEMO = ["doesn't have any flaws", "i will never come to this bank again",
-        "great sound but the battery is bad", "works fine", "the speaker broke after a week"]
-
-
-def resolve(path):
-    p = Path(path)
-    return p if p.is_absolute() else ROOT / p
-
-
-def load_artifact(path, map_location="cpu"):
-    ck = torch.load(path, map_location=map_location, weights_only=True)
-    assert ck["format_version"] == CKPT_VERSION, f"несумісна версія артефакту: {ck['format_version']}"
-    emb0 = torch.zeros(len(ck["itos"]), ck["emb_dim"])          # справжні ваги прийдуть із state_dict
-    model = build_model(ck["arch"], emb0, pad_idx=ck["pad_idx"])
-    model.load_state_dict(ck["state_dict"])
-    return model.eval(), {w: i for i, w in enumerate(ck["itos"])}, ck
-
-
-class SentimentPredictor:
-    def __init__(self, model_path=None, device="cpu", neutral_lo=None, neutral_hi=None):
-        model_path = resolve(model_path or os.getenv("MODEL_PATH", "models/sentiment_rnn.pt"))
-        self.device = device
-        self.model, self.stoi, self.ck = load_artifact(model_path, map_location=device)
-        self.model.to(device)
-        self.rule = dict(self.ck["rule"])
-        lo = neutral_lo if neutral_lo is not None else os.getenv("NEUTRAL_LO")
-        hi = neutral_hi if neutral_hi is not None else os.getenv("NEUTRAL_HI")
-        if lo is not None and hi is not None:                     # межі з .env перекривають збережені
-            self.rule = {"type": "asym", "lo": float(lo), "hi": float(hi)}
-        cl = self.ck["cleaning"]
-        self.restore_neg, self.neg_fragments = cl["restore_neg"], cl["neg_fragments"]
-        self.max_len = self.ck["max_len"]
-
-    def predict(self, texts):
-        cleaned = [clean_text(t, self.restore_neg, self.neg_fragments) for t in texts]
-        p = predict_texts_generic(self.model, self.stoi, cleaned, self.max_len, self.device)
-        oov = [float(np.mean([w not in self.stoi for w in c.split()])) if c.split() else 1.0 for c in cleaned]
-        return pd.DataFrame({
-            "text": list(texts), "cleaned": cleaned, "p_positive": p.round(4),
-            "entropy": binary_entropy(p).round(4),
-            "label": [CLASSES[i] for i in assign_classes(p, self.rule)],
-            "oov_share": np.round(oov, 3),
-        })
+from src.config import load_config
+from src.predictor import SentimentPredictor
 
 
 def main():
-    ap = argparse.ArgumentParser(description="Вердикт тональності для текстів")
-    ap.add_argument("texts", nargs="*", help="тексти (якщо не задано, беруться демо-фрази)")
-    ap.add_argument("--file", help="файл з текстами, один на рядок")
-    ap.add_argument("--model", default=None, help="шлях до артефакту (за замовчуванням MODEL_PATH або models/sentiment_rnn.pt)")
-    ap.add_argument("--out", default="runs/smoke_predict/predictions.csv", help="куди зберегти результат")
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--config", type=str, default=str(ROOT / "configs/config.yaml"))
+    ap.add_argument("--model", type=str, default=None, help="шлях до .pt чекпоїнту (перевизначає config)")
+    ap.add_argument("--text", nargs="+", default=None, help="один або кілька текстів для класифікації")
+    ap.add_argument("--input", type=str, default=None, help="шлях до вхідного CSV файлу")
+    ap.add_argument("--text-col", type=str, default=None, help="назва колонки з текстом у CSV")
+    ap.add_argument("--output", type=str, default=None, help="шлях для збереження результатів у CSV")
+    ap.add_argument("--ood-thr", type=float, default=None, help="поріг ентропії для OOD (за замовчуванням із чекпоїнту)")
     args = ap.parse_args()
 
-    texts = list(args.texts)
-    if args.file:
-        texts += [l.strip() for l in open(resolve(args.file), encoding="utf8") if l.strip()]
-    if not texts:
-        texts = DEMO
+    cfg = load_config(args.config)
+    model_path = Path(args.model) if args.model else (ROOT / cfg.paths["model_artifact"])
+    if not model_path.exists():
+        raise FileNotFoundError(f"Чекпоїнт моделі не знайдено: {model_path}")
 
-    pred = SentimentPredictor(args.model)
-    print("Правило:", describe_rule(pred.rule))
-    res = pred.predict(texts)
-    with pd.option_context("display.max_colwidth", 60, "display.width", 200):
-        print(res[["text", "p_positive", "entropy", "label", "oov_share"]].to_string(index=False))
+    predictor = SentimentPredictor(
+        model_path=model_path,
+        device=cfg.inference["device"],
+        ood_thr=args.ood_thr,
+    )
+    print(f"Модель завантажена: {model_path.name} | device={predictor.device} | OOD_THR={predictor.ood_thr:.2f}")
 
-    out = resolve(args.out)
-    out.parent.mkdir(parents=True, exist_ok=True)
-    res.to_csv(out, index=False)
-    print(f"\nSmoke test completed. Number of results: {len(res)}. Saved: {out}")
+    # 1. Режим переданих фраз через --text
+    if args.text:
+        preds = predictor.predict(args.text, batch_size=cfg.inference["batch_size"], preprocess=cfg.inference["preprocess"])
+        print(json.dumps(preds, ensure_ascii=False, indent=2))
+        return
+
+    # 2. Пакетний режим для CSV через --input
+    if args.input:
+        in_path = Path(args.input)
+        df = pd.read_csv(in_path)
+        col = args.text_col or cfg.data["text_col"]
+        if col not in df.columns:
+            raise ValueError(f"Колонка '{col}' відсутня у {in_path}. Доступні: {list(df.columns)}")
+
+        texts = df[col].fillna("").astype(str).tolist()
+        preds = predictor.predict(texts, batch_size=cfg.inference["batch_size"], preprocess=cfg.inference["preprocess"])
+
+        df["pred_label"] = [p["label"] for p in preds]
+        df["pred_is_ood"] = [p["is_ood"] for p in preds]
+        df["pred_entropy"] = [p["entropy"] for p in preds]
+        for cls_name in predictor.classes:
+            df[f"prob_{cls_name}"] = [p["probs"][cls_name] for p in preds]
+
+        out_path = Path(args.output) if args.output else in_path.with_name(f"{in_path.stem}_preds.csv")
+        out_path.parent.mkdir(parents=True, exist_ok=True)
+        df.to_csv(out_path, index=False)
+        print(f"Оброблено {len(df)} рядків -> {out_path}")
+        print("Розподіл прогнозів:", df["pred_label"].value_counts().to_dict())
+        return
+
+    # 3. Інтерактивний режим у терміналі
+    print("Вводь текст для перевірки (порожній рядок — вихід):")
+    while True:
+        raw = input("> ").strip()
+        if not raw:
+            break
+        res = predictor.predict([raw], preprocess=True)[0]
+        print(
+            f"  [{res['label'].upper()}] H={res['entropy']:.3f} | "
+            f"neg={res['probs']['negative']:.3f}, neu={res['probs']['neutral']:.3f}, pos={res['probs']['positive']:.3f}\n"
+        )
 
 
 if __name__ == "__main__":
