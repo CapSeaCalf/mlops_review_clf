@@ -1,60 +1,99 @@
-seed: 42
-classes:
-- negative
-- neutral
-- positive
-artifact: sentiment_rnn.pt
-preprocessing:
-  restore_neg: true
+project:
+  name: mlops_review_clf
+  seed: 42
+
+paths:
+  raw_data: data/raw/cleaned_reviews.csv
+  sample_data: data/samples/sample_reviews.csv
+  teacher_cache: data/interim/teacher_scores.csv
+  gold_template: data/interim/gold_template.csv
+  gold_labeled: data/interim/gold_labeled.csv
+  model_artifact: models/sentiment_gru.pt
+  reports_dir: reports
+
+data:
+  kaggle_dataset: danielihenacho/amazon-reviews-dataset
+  text_col: cleaned_review
+  classes:
+    - negative
+    - neutral
+    - positive
+  ood_idx: -1
+  test_size: 0.15
+  val_size: 0.15
   max_len: 128
   min_freq: 2
-model:
-  hidden_size: 256
-  num_layers: 2
-  head_dims:
-  - 256
-  - 128
-  - 64
-  emb_dropout: 0.2
-  rnn_dropout: 0.2
-  head_dropout: 0.3
-  norm: batch
-  freeze_emb: true
-  rnn_type: gru
-  emb_norm: true
-  out_norm: true
-  pool_norm: true
-  self_attn: true
-  attn_pool: true
-  attn_heads: 4
-  attn_dropout: 0.1
+  pad_idx: 0
+  unk_idx: 1
+  lemmatize: true
+
+ood_noise:
+  enabled: true
+  ratio: 0.15
+  min_words: 3
+  max_words_quantile: 0.75
+  sources:
+    - repo: fancyzhx/ag_news
+      config: null
+      split: train
+      text_col: text
+      share: 0.5
+    - repo: Salesforce/wikitext
+      config: wikitext-103-raw-v1
+      split: train
+      text_col: text
+      share: 0.5
+
+teachers:
+  models:
+    q1: cardiffnlp/twitter-roberta-base-sentiment-latest
+    q2: siebert/sentiment-roberta-large-english
+    q3: nlptown/bert-base-multilingual-uncased-sentiment
+  cache_cols:
+    q1: q1
+    q2: q2
+    q3: q3_v2
+  label_mode: vote          # vote | mean | soft
+  vote_entropy_thr: 0.80
+  mean_entropy_thr: 0.80
+  gold_per_bucket:
+    unanimous: 40
+    majority: 60
+    split: 40
+
 embeddings:
   name: fasttext-wiki-news-subwords-300
   dim: 300
-  vocab_size: 4369
+  freeze: true
+
+model:
+  hidden_size: 256
+  num_layers: 2
+  head_dims: [256, 128, 64]
+  emb_dropout: 0.2
+  rnn_dropout: 0.2
+  head_dropout: 0.3
+  norm: batch               # batch | layer | none
+
 training:
+  batch_size: 64
   epochs: 30
   lr: 0.001
   weight_decay: 0.05
   clip_norm: 1.0
   patience: 5
   min_delta: 0.002
-  weight_power: 1.0
-  smooth: 0.05
-  batch_size: 64
-  scalar_target:
-    0: 0.0
-    1: 0.5
-    2: 1.0
-rule:
-  type: asym
-  lo: 0.15
-  hi: 0.6
-  mode: fixed
-labels:
-  mode: vote
-  vote_h_thr: 0.8
-  judges:
-    q1: cardiffnlp/twitter-roberta-base-sentiment-latest
-    q2: siebert/sentiment-roberta-large-english
-    q3: nlptown/bert-base-multilingual-uncased-sentiment
+  weight_power: 1.0         # 1.0 = повні ваги, 0.5 = sqrt, 0.0 = без ваг
+  label_smoothing: 0.05
+  select_entropy_thr: 0.80
+
+inference:
+  default_ood_thr: 0.94     # трохи нижче за 0.98 для кращого recall OOD-шуму
+  batch_size: 256
+  preprocess: true
+  device: cpu               # для Docker-контейнера за замовчуванням
+
+api:
+  host: 0.0.0.0
+  port: 8000
+  log_predictions: true     # для моніторингу частки is_ood та дрифту H(probs)
