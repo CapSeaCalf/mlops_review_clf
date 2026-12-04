@@ -1,24 +1,30 @@
 """Навчання BiGRUClassifier з підтримкою OOD Outlier Exposure,
-калібруванням OOD_THR на валідації та збереженням артефактів для деплою.
+калібруванням OOD_THR на валідації та збереженням артефактів для деплою та DVC.
 
 Приклади запуску:
     python src/train.py
-    python src/train.py --sample --no-fasttext --epochs 2
+    python src/train.py --sample --no-fasttext --epochs 6 --name bigru_sample_exp --keep-prod-model
 """
 import argparse
 import json
+import platform
 import random
+import shutil
 import sys
 from collections import Counter
 from copy import deepcopy
+from datetime import datetime
 from pathlib import Path
 
+import matplotlib
+matplotlib.use("Agg")
+import matplotlib.pyplot as plt
 import numpy as np
 import pandas as pd
 import torch
 import torch.nn as nn
 import torch.nn.functional as F
-from sklearn.metrics import accuracy_score, f1_score, roc_auc_score
+from sklearn.metrics import ConfusionMatrixDisplay, accuracy_score, confusion_matrix, f1_score, roc_auc_score
 from sklearn.model_selection import train_test_split
 from torch.nn.utils.rnn import pad_sequence
 from torch.utils.data import DataLoader, Dataset
@@ -169,12 +175,39 @@ def calibrate_ood_threshold(probs_val: np.ndarray, y_val: np.ndarray, ood_idx: i
     return best_thr
 
 
+def save_confusion_matrices(y_true: np.ndarray, probs: np.ndarray, ood_idx: int, classes: list[str], out_dir: Path) -> None:
+    in_mask = (y_true != ood_idx)
+    y_in = y_true[in_mask]
+    pred_in = probs[in_mask].argmax(axis=-1)
+
+    cm = confusion_matrix(y_in, pred_in, labels=list(range(len(classes))))
+    fig, ax = plt.subplots(figsize=(6, 5))
+    ConfusionMatrixDisplay(cm, display_labels=classes).plot(ax=ax, cmap="Blues", colorbar=False)
+    ax.set_title("Confusion Matrix (Test, 3 classes)")
+    plt.tight_layout()
+    fig.savefig(out_dir / "confusion_matrix.png", dpi=150)
+    plt.close(fig)
+
+    cm_norm = confusion_matrix(y_in, pred_in, labels=list(range(len(classes))), normalize="true")
+    fig, ax = plt.subplots(figsize=(6, 5))
+    ConfusionMatrixDisplay(cm_norm, display_labels=classes).plot(ax=ax, cmap="Blues", values_format=".2f", colorbar=False)
+    ax.set_title("Normalized Confusion Matrix (Test, 3 classes)")
+    plt.tight_layout()
+    fig.savefig(out_dir / "confusion_matrix_normalized.png", dpi=150)
+    plt.close(fig)
+
+
 def main():
-    ap = argparse.ArgumentParser()
+    ap = argparse.ArgumentParser(description="Automated BiGRU training with experiment tracking")
     ap.add_argument("--config", type=str, default=str(ROOT / "configs/config.yaml"))
     ap.add_argument("--sample", action="store_true", help="навчання на data/samples/sample_reviews.csv")
     ap.add_argument("--no-fasttext", action="store_true", help="без завантаження FastText (для тестів)")
     ap.add_argument("--epochs", type=int, default=None, help="перевизначити кількість епох")
+    ap.add_argument("--batch-size", type=int, default=None, help="перевизначити batch size")
+    ap.add_argument("--lr", type=float, default=None, help="перевизначити learning rate")
+    ap.add_argument("--project", type=str, default="runs/lab03_script", help="базова папка для експериментів")
+    ap.add_argument("--name", type=str, default=None, help="назва експерименту")
+    ap.add_argument("--keep-prod-model", action="store_true", help="не перезаписувати models/sentiment_gru.pt")
     args = ap.parse_args()
 
     cfg = load_config(args.config)
@@ -182,10 +215,14 @@ def main():
     set_seed(seed)
     device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
 
+    exp_name = args.name or f"bigru_sentiment_{datetime.now().strftime('%Y%m%d_%H%M%S')}"
+    run_dir = ROOT / args.project / exp_name
+    weights_dir = run_dir / "weights"
+    weights_dir.mkdir(parents=True, exist_ok=True)
+
     data_path = ROOT / (cfg.paths["sample_data"] if args.sample else cfg.paths.get("labeled_data", "data/processed/labeled.csv"))
     df = pd.read_csv(data_path)
 
-    # Виключаємо ручний еталон gold_labeled, якщо він існує, щоб уникнути витоку даних
     gold_path = ROOT / cfg.paths["gold_labeled"]
     if gold_path.exists():
         gold_ids = set(pd.read_csv(gold_path)["id"].astype(int))
@@ -207,7 +244,6 @@ def main():
     )
     print(f"Дані ({data_path.name}): train={len(train_df)}, val={len(val_df)}, test={len(test_df)} | device={device}")
 
-    # Побудова словника тільки на чистих відгуках у train
     is_ood_train = (train_df["y_final"] == ood_idx)
     counter = Counter(tok for toks in train_df.loc[~is_ood_train, "tokens"] for tok in toks)
     min_freq = 1 if args.sample else cfg.data["min_freq"]
@@ -219,7 +255,9 @@ def main():
     emb_matrix = build_embeddings(stoi, cfg, seed, use_fasttext=not args.no_fasttext)
     freeze_emb = False if args.no_fasttext else cfg.embeddings["freeze"]
 
-    batch_size = min(cfg.training["batch_size"], max(8, len(train_df) // 4)) if args.sample else cfg.training["batch_size"]
+    default_bs = min(cfg.training["batch_size"], max(8, len(train_df) // 4)) if args.sample else cfg.training["batch_size"]
+    batch_size = args.batch_size if args.batch_size is not None else default_bs
+    lr = args.lr if args.lr is not None else cfg.training["lr"]
     collate_fn = make_collate_fn(cfg.data["pad_idx"])
 
     train_ds = ReviewDataset(train_df, stoi, cfg, apply_smoothing=True)
@@ -246,7 +284,6 @@ def main():
         emb_matrix=emb_matrix,
     ).to(device)
 
-    # Ваги класів + вага 1.0 для OOD
     cls_np = train_ds.cls.numpy()
     clean_cls = cls_np[cls_np != ood_idx]
     counts = np.bincount(clean_cls, minlength=num_classes)
@@ -261,14 +298,15 @@ def main():
 
     optimizer = torch.optim.AdamW(
         [{"params": decay, "weight_decay": cfg.training["weight_decay"]}, {"params": no_decay, "weight_decay": 0.0}],
-        lr=cfg.training["lr"],
+        lr=lr,
     )
     scheduler = torch.optim.lr_scheduler.ReduceLROnPlateau(optimizer, mode="max", factor=0.5, patience=2)
 
     epochs = args.epochs if args.epochs is not None else cfg.training["epochs"]
     select_thr = cfg.training["select_entropy_thr"]
     y_val = val_df["y_final"].values
-    best_f1, best_state, bad_epochs = -1.0, None, 0
+    best_f1, best_state, last_state, bad_epochs = -1.0, None, None, 0
+    history_rows = []
 
     for epoch in range(1, epochs + 1):
         model.train()
@@ -288,12 +326,27 @@ def main():
             total_loss += loss.item() * len(y)
             n_seen += len(y)
 
+        train_loss = total_loss / max(n_seen, 1)
         probs_val = predict_probs(model, val_loader, device)
         val_m = evaluate_split(probs_val, y_val, ood_idx, select_thr)
         scheduler.step(val_m["f1_macro_3c"])
+        last_state = deepcopy(model.state_dict())
+
+        row = {
+            "epoch": epoch,
+            "train_loss": round(train_loss, 6),
+            "val_loss": round(val_m["ce_loss"], 6),
+            "val_f1_macro_3c": round(val_m["f1_macro_3c"], 6),
+            "val_acc_3c": round(val_m["acc_3c"], 6),
+            "val_f1_neg": round(val_m["f1_neg"], 6),
+            "val_f1_neu": round(val_m["f1_neu"], 6),
+            "val_f1_pos": round(val_m["f1_pos"], 6),
+            "ood_recall": round(val_m.get("ood_recall", 0.0), 6),
+        }
+        history_rows.append(row)
 
         print(
-            f"Epoch {epoch:02d} | train_loss={total_loss / max(n_seen, 1):.4f} | "
+            f"Epoch {epoch:02d} | train_loss={train_loss:.4f} | val_loss={val_m['ce_loss']:.4f} | "
             f"val_f1_3c={val_m['f1_macro_3c']:.4f} | ood_rec={val_m.get('ood_recall', 0):.2%}"
         )
 
@@ -305,10 +358,11 @@ def main():
                 print(f"Early stopping на епосі {epoch} (best val macro-F1 = {best_f1:.4f})")
                 break
 
+    pd.DataFrame(history_rows).to_csv(run_dir / "results.csv", index=False)
+
     if best_state is not None:
         model.load_state_dict(best_state)
 
-    # Фінальна оцінка та калібрування порога OOD на валідації
     probs_val = predict_probs(model, val_loader, device)
     ood_thr = calibrate_ood_threshold(probs_val, y_val, ood_idx, cfg.inference["default_ood_thr"])
     val_metrics = evaluate_split(probs_val, y_val, ood_idx, ood_thr)
@@ -316,45 +370,76 @@ def main():
     probs_test = predict_probs(model, test_loader, device)
     test_metrics = evaluate_split(probs_test, test_df["y_final"].values, ood_idx, ood_thr)
 
+    save_confusion_matrices(test_df["y_final"].values, probs_test, ood_idx, classes, run_dir)
+
     print(f"\nКалібрований OOD_THR = {ood_thr:.2f}")
     print("TEST метрики:", json.dumps({k: round(v, 4) for k, v in test_metrics.items()}, ensure_ascii=False))
 
-    # Збереження чекпоїнту та звіту
-    model_path = ROOT / cfg.paths["model_artifact"]
-    model_path.parent.mkdir(parents=True, exist_ok=True)
-    checkpoint = {
-        "state_dict": model.state_dict(),
-        "stoi": stoi,
-        "classes": classes,
-        "ood_idx": ood_idx,
-        "ood_thr": ood_thr,
-        "label_mode": cfg.teachers["label_mode"],
-        "lemmatize": cfg.data["lemmatize"],
-        "config": {
-            "VOCAB_SIZE": vocab_size,
-            "EMB_DIM": cfg.embeddings["dim"],
-            "NUM_CLASSES": num_classes,
-            "PAD_IDX": cfg.data["pad_idx"],
-            "UNK_IDX": cfg.data["unk_idx"],
-            "MAX_LEN": max_len,
-            "HIDDEN": cfg.model["hidden_size"],
-            "NUM_LAYERS": cfg.model["num_layers"],
-            "HEAD_DIMS": list(cfg.model["head_dims"]),
-            "EMB_DROPOUT": cfg.model["emb_dropout"],
-            "RNN_DROPOUT": cfg.model["rnn_dropout"],
-            "HEAD_DROPOUT": cfg.model["head_dropout"],
-            "NORM": cfg.model["norm"],
-        },
-    }
-    torch.save(checkpoint, model_path)
-    print(f"Модель збережено -> {model_path}")
+    def make_ckpt(state_dict):
+        return {
+            "state_dict": state_dict,
+            "stoi": stoi,
+            "classes": classes,
+            "ood_idx": ood_idx,
+            "ood_thr": ood_thr,
+            "label_mode": cfg.teachers["label_mode"],
+            "lemmatize": cfg.data["lemmatize"],
+            "config": {
+                "VOCAB_SIZE": vocab_size,
+                "EMB_DIM": cfg.embeddings["dim"],
+                "NUM_CLASSES": num_classes,
+                "PAD_IDX": cfg.data["pad_idx"],
+                "UNK_IDX": cfg.data["unk_idx"],
+                "MAX_LEN": max_len,
+                "HIDDEN": cfg.model["hidden_size"],
+                "NUM_LAYERS": cfg.model["num_layers"],
+                "HEAD_DIMS": list(cfg.model["head_dims"]),
+                "EMB_DROPOUT": cfg.model["emb_dropout"],
+                "RNN_DROPOUT": cfg.model["rnn_dropout"],
+                "HEAD_DROPOUT": cfg.model["head_dropout"],
+                "NORM": cfg.model["norm"],
+            },
+        }
 
-    reports_dir = ROOT / cfg.paths["reports_dir"]
-    reports_dir.mkdir(parents=True, exist_ok=True)
-    metrics_path = reports_dir / "metrics.json"
-    with open(metrics_path, "w", encoding="utf-8") as f:
-        json.dump({"ood_thr": ood_thr, "val": val_metrics, "test": test_metrics}, f, indent=2)
-    print(f"Метрики збережено -> {metrics_path}")
+    best_ckpt = make_ckpt(model.state_dict())
+    last_ckpt = make_ckpt(last_state if last_state is not None else model.state_dict())
+
+    torch.save(best_ckpt, weights_dir / "best.pt")
+    torch.save(last_ckpt, weights_dir / "last.pt")
+    shutil.copy2(args.config, run_dir / "args.yaml")
+
+    metadata = {
+        "created_at": datetime.now().isoformat(timespec="seconds"),
+        "python_version": sys.version,
+        "platform": platform.platform(),
+        "dataset": str(data_path.relative_to(ROOT)),
+        "sample_mode": args.sample,
+        "use_fasttext": not args.no_fasttext,
+        "epochs": epochs,
+        "batch_size": batch_size,
+        "lr": lr,
+        "device": str(device),
+        "run_dir": str(run_dir.relative_to(ROOT)),
+        "best_model_path": str((weights_dir / "best.pt").relative_to(ROOT)),
+        "last_model_path": str((weights_dir / "last.pt").relative_to(ROOT)),
+        "best_val_f1_macro_3c": round(best_f1, 6),
+        "calibrated_ood_thr": ood_thr,
+    }
+    with (run_dir / "run_metadata.json").open("w", encoding="utf-8") as f:
+        json.dump(metadata, f, indent=2, ensure_ascii=False)
+
+    if not args.keep_prod_model:
+        model_path = ROOT / cfg.paths["model_artifact"]
+        model_path.parent.mkdir(parents=True, exist_ok=True)
+        torch.save(best_ckpt, model_path)
+        print(f"Продакшен-модель оновлено -> {model_path}")
+
+        reports_dir = ROOT / cfg.paths["reports_dir"]
+        reports_dir.mkdir(parents=True, exist_ok=True)
+        with (reports_dir / "metrics.json").open("w", encoding="utf-8") as f:
+            json.dump({"ood_thr": ood_thr, "val": val_metrics, "test": test_metrics}, f, indent=2)
+
+    print(f"Артефакти експерименту збережено -> {run_dir}")
 
 
 if __name__ == "__main__":

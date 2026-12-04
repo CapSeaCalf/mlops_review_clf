@@ -31,3 +31,6 @@ data/samples/*
 !data/samples/.gitignore
 !data/samples/*.dvc
 !data/processed/.gitignore
+
+# Experiment runs
+runs/
