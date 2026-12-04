@@ -10,7 +10,9 @@ notebook
 ipykernel
 python-dotenv
 dvc
-
+pytest
+pydantic
+torch
 
 fastapi
 uvicorn

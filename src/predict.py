@@ -1,9 +1,9 @@
 """CLI-скрипт для інференсу навченої моделі BiGRUClassifier.
 
 Приклади запуску:
-    python scripts/predict.py --text "great sound but battery is bad" "central bank raised rates"
-    python scripts/predict.py --input data/samples/sample_reviews.csv --output reports/sample_preds.csv
-    python scripts/predict.py   # інтерактивний режим
+    python src/predict.py --text "great sound but battery is bad" "central bank raised rates"
+    python src/predict.py --input data/samples/sample_reviews.csv --output reports/sample_preds.csv
+    python src/predict.py   # інтерактивний режим
 """
 import argparse
 import json

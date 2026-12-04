@@ -2,8 +2,8 @@
 проганяє ансамбль трансформерів-суддів (з кешуванням) і зберігає data/processed/labeled.csv.
 
 Приклад запуску:
-    python scripts/build_dataset.py
-    python scripts/build_dataset.py --config configs/config.yaml
+    python src/build_dataset.py
+    python src/build_dataset.py --config configs/config.yaml
 """
 import argparse
 import glob

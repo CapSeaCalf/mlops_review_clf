@@ -34,7 +34,7 @@
 - `tests/` — тести
 - `docker/` — Docker-файли
 - `reports/` — звіти
-- `scripts/` — допоміжні скрипти
+- `src` — допоміжні скрипти
 
 ## Smoke test
 

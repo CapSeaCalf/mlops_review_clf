@@ -11,6 +11,7 @@ from pydantic import BaseModel, Field
 
 from src.config import load_config
 from src.predictor import SentimentPredictor
+from fastapi.responses import RedirectResponse
 
 logging.basicConfig(
     level=logging.INFO,
@@ -124,6 +125,9 @@ def _record_telemetry(app_state, results: list[dict], latency_ms: float):
 
 # ---------- Ендпоїнти ----------
 
+@app.get("/", include_in_schema=False)
+def root():
+    return RedirectResponse(url="/docs")
 @app.get("/health", response_model=HealthResponse, tags=["System"])
 def health_check():
     predictor: SentimentPredictor | None = getattr(app.state, "predictor", None)

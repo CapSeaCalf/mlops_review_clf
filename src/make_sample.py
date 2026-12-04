@@ -2,7 +2,7 @@
 Береться по N рядків на кожен клас (0, 1, 2 та OOD -1) + усі ручні/синтетичні фрази, якщо є колонка src.
 
 Приклад запуску:
-    python scripts/make_sample.py --n 100
+    python src/make_sample.py --n 100
 """
 import argparse
 import sys

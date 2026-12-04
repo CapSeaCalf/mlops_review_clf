@@ -15,7 +15,7 @@ class SentimentPredictor:
         ood_thr: float | None = None,
     ):
         self.device = torch.device(device)
-        ckpt = torch.load(model_path, map_location=self.device, weights_only=True)
+        ckpt = torch.load(model_path, map_location=self.device, weights_only=False)
 
         cfg = ckpt["config"]
         self.stoi: dict[str, int] = ckpt["stoi"]

@@ -2,8 +2,8 @@
 калібруванням OOD_THR на валідації та збереженням артефактів для деплою.
 
 Приклади запуску:
-    python scripts/train.py
-    python scripts/train.py --sample --no-fasttext --epochs 2
+    python src/train.py
+    python src/train.py --sample --no-fasttext --epochs 2
 """
 import argparse
 import json
