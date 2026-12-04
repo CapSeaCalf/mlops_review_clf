@@ -1,0 +1,6 @@
+outs:
+- md5: 1adbcdbf11988f4d3adcbe9ff7ef8d12.dir
+  size: 301776
+  nfiles: 2
+  hash: md5
+  path: predictions
