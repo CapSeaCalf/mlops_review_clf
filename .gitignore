@@ -10,8 +10,12 @@ __pycache__/
 runs/
 models/
 datasets/
-data/raw/
-data/processed/
+data/raw/*
+!data/raw/.gitkeep
+!data/raw/*.dvc
+data/processed/*
+!data/processed/.gitkeep
+!data/processed/*.dvc
 
 *.pt
 *.onnx
@@ -21,3 +25,9 @@ data/processed/
 *.vec
 *.bin
 *.npy
+# DVC tracked samples
+data/samples/*
+!data/samples/.gitkeep
+!data/samples/.gitignore
+!data/samples/*.dvc
+!data/processed/.gitignore

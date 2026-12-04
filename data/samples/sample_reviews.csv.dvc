@@ -1,0 +1,5 @@
+outs:
+- md5: 38e133fb531f9f8d4e574fb690d22d46
+  size: 242462
+  hash: md5
+  path: sample_reviews.csv
