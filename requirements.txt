@@ -13,6 +13,7 @@ dvc
 pytest
 pydantic
 torch
+kagglehub
 
 fastapi
 uvicorn
