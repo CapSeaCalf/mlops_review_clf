@@ -1,0 +1,17 @@
+{
+  "created_at": "2026-12-04T07:47:55",
+  "python_version": "3.12.13 (main, Mar 24 2026, 22:57:53) [MSC v.1944 64 bit (AMD64)]",
+  "platform": "Windows-11-10.0.26100-SP0",
+  "dataset": "data\\samples\\sample_reviews.csv",
+  "sample_mode": true,
+  "use_fasttext": false,
+  "epochs": 6,
+  "batch_size": 15,
+  "lr": 0.001,
+  "device": "cpu",
+  "run_dir": "runs\\lab03_script\\bigru_sample_exp",
+  "best_model_path": "runs\\lab03_script\\bigru_sample_exp\\weights\\best.pt",
+  "last_model_path": "runs\\lab03_script\\bigru_sample_exp\\weights\\last.pt",
+  "best_val_f1_macro_3c": 1.0,
+  "calibrated_ood_thr": 0.98
+}

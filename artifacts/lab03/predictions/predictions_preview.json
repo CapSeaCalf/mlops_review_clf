@@ -1,0 +1,202 @@
+[
+  {
+    "cleaned_review":"great product quality 0",
+    "y_final":2,
+    "pred_label":"ood_noise",
+    "pred_is_ood":true,
+    "pred_entropy":0.9967,
+    "prob_negative":0.3046,
+    "prob_neutral":0.323,
+    "prob_positive":0.3724
+  },
+  {
+    "cleaned_review":"great product quality 1",
+    "y_final":2,
+    "pred_label":"ood_noise",
+    "pred_is_ood":true,
+    "pred_entropy":0.9967,
+    "prob_negative":0.3046,
+    "prob_neutral":0.323,
+    "prob_positive":0.3724
+  },
+  {
+    "cleaned_review":"great product quality 2",
+    "y_final":2,
+    "pred_label":"ood_noise",
+    "pred_is_ood":true,
+    "pred_entropy":0.9967,
+    "prob_negative":0.3046,
+    "prob_neutral":0.323,
+    "prob_positive":0.3724
+  },
+  {
+    "cleaned_review":"great product quality 3",
+    "y_final":2,
+    "pred_label":"ood_noise",
+    "pred_is_ood":true,
+    "pred_entropy":0.9967,
+    "prob_negative":0.3046,
+    "prob_neutral":0.323,
+    "prob_positive":0.3724
+  },
+  {
+    "cleaned_review":"great product quality 4",
+    "y_final":2,
+    "pred_label":"ood_noise",
+    "pred_is_ood":true,
+    "pred_entropy":0.9967,
+    "prob_negative":0.3046,
+    "prob_neutral":0.323,
+    "prob_positive":0.3724
+  },
+  {
+    "cleaned_review":"great product quality 5",
+    "y_final":2,
+    "pred_label":"ood_noise",
+    "pred_is_ood":true,
+    "pred_entropy":0.9967,
+    "prob_negative":0.3046,
+    "prob_neutral":0.323,
+    "prob_positive":0.3724
+  },
+  {
+    "cleaned_review":"great product quality 6",
+    "y_final":2,
+    "pred_label":"ood_noise",
+    "pred_is_ood":true,
+    "pred_entropy":0.9967,
+    "prob_negative":0.3046,
+    "prob_neutral":0.323,
+    "prob_positive":0.3724
+  },
+  {
+    "cleaned_review":"great product quality 7",
+    "y_final":2,
+    "pred_label":"ood_noise",
+    "pred_is_ood":true,
+    "pred_entropy":0.9967,
+    "prob_negative":0.3046,
+    "prob_neutral":0.323,
+    "prob_positive":0.3724
+  },
+  {
+    "cleaned_review":"great product quality 8",
+    "y_final":2,
+    "pred_label":"ood_noise",
+    "pred_is_ood":true,
+    "pred_entropy":0.9967,
+    "prob_negative":0.3046,
+    "prob_neutral":0.323,
+    "prob_positive":0.3724
+  },
+  {
+    "cleaned_review":"great product quality 9",
+    "y_final":2,
+    "pred_label":"ood_noise",
+    "pred_is_ood":true,
+    "pred_entropy":0.9967,
+    "prob_negative":0.3046,
+    "prob_neutral":0.323,
+    "prob_positive":0.3724
+  },
+  {
+    "cleaned_review":"great product quality 10",
+    "y_final":2,
+    "pred_label":"ood_noise",
+    "pred_is_ood":true,
+    "pred_entropy":0.9967,
+    "prob_negative":0.3046,
+    "prob_neutral":0.323,
+    "prob_positive":0.3724
+  },
+  {
+    "cleaned_review":"great product quality 11",
+    "y_final":2,
+    "pred_label":"ood_noise",
+    "pred_is_ood":true,
+    "pred_entropy":0.9967,
+    "prob_negative":0.3046,
+    "prob_neutral":0.323,
+    "prob_positive":0.3724
+  },
+  {
+    "cleaned_review":"great product quality 12",
+    "y_final":2,
+    "pred_label":"ood_noise",
+    "pred_is_ood":true,
+    "pred_entropy":0.9967,
+    "prob_negative":0.3046,
+    "prob_neutral":0.323,
+    "prob_positive":0.3724
+  },
+  {
+    "cleaned_review":"great product quality 13",
+    "y_final":2,
+    "pred_label":"ood_noise",
+    "pred_is_ood":true,
+    "pred_entropy":0.9967,
+    "prob_negative":0.3046,
+    "prob_neutral":0.323,
+    "prob_positive":0.3724
+  },
+  {
+    "cleaned_review":"great product quality 14",
+    "y_final":2,
+    "pred_label":"ood_noise",
+    "pred_is_ood":true,
+    "pred_entropy":0.9967,
+    "prob_negative":0.3046,
+    "prob_neutral":0.323,
+    "prob_positive":0.3724
+  },
+  {
+    "cleaned_review":"great product quality 15",
+    "y_final":2,
+    "pred_label":"ood_noise",
+    "pred_is_ood":true,
+    "pred_entropy":0.9967,
+    "prob_negative":0.3046,
+    "prob_neutral":0.323,
+    "prob_positive":0.3724
+  },
+  {
+    "cleaned_review":"great product quality 16",
+    "y_final":2,
+    "pred_label":"ood_noise",
+    "pred_is_ood":true,
+    "pred_entropy":0.9967,
+    "prob_negative":0.3046,
+    "prob_neutral":0.323,
+    "prob_positive":0.3724
+  },
+  {
+    "cleaned_review":"great product quality 17",
+    "y_final":2,
+    "pred_label":"ood_noise",
+    "pred_is_ood":true,
+    "pred_entropy":0.9967,
+    "prob_negative":0.3046,
+    "prob_neutral":0.323,
+    "prob_positive":0.3724
+  },
+  {
+    "cleaned_review":"great product quality 18",
+    "y_final":2,
+    "pred_label":"ood_noise",
+    "pred_is_ood":true,
+    "pred_entropy":0.9967,
+    "prob_negative":0.3046,
+    "prob_neutral":0.323,
+    "prob_positive":0.3724
+  },
+  {
+    "cleaned_review":"great product quality 19",
+    "y_final":2,
+    "pred_label":"ood_noise",
+    "pred_is_ood":true,
+    "pred_entropy":0.9967,
+    "prob_negative":0.3046,
+    "prob_neutral":0.323,
+    "prob_positive":0.3724
+  }
+]

@@ -1,0 +1,16 @@
+{
+  "best_epoch_by_val_f1_macro_3c": 3,
+  "last_epoch": 6,
+  "best_metrics": {
+    "val_f1_macro_3c": 1.0,
+    "val_acc_3c": 1.0,
+    "val_loss": 0.915533,
+    "train_loss": 0.519357
+  },
+  "last_epoch_metrics": {
+    "val_f1_macro_3c": 1.0,
+    "val_acc_3c": 1.0,
+    "val_loss": 0.26746,
+    "train_loss": 0.403337
+  }
+}
