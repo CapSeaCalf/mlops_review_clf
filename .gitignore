@@ -34,3 +34,9 @@ data/samples/*
 
 # Experiment runs
 runs/
+
+# MLflow & runs
+data/mlflow-local/
+data/mlflow-server/
+mlruns/
+runs/

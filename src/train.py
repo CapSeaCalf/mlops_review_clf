@@ -1,15 +1,19 @@
 """Навчання BiGRUClassifier з підтримкою OOD Outlier Exposure,
-калібруванням OOD_THR на валідації та збереженням артефактів для деплою та DVC.
+калібруванням OOD_THR на валідації, збереженням артефактів для деплою/DVC
+та інтеграцією з MLflow Tracking Server.
 
 Приклади запуску:
     python src/train.py
-    python src/train.py --sample --no-fasttext --epochs 6 --name bigru_sample_exp --keep-prod-model
+    MLFLOW_TRACKING_URI=http://127.0.0.1:5000 python src/train.py --sample --no-fasttext --epochs 10 --name bigru_mlflow_exp01 --keep-prod-model
 """
 import argparse
 import json
+import math
+import os
 import platform
 import random
 import shutil
+import subprocess
 import sys
 from collections import Counter
 from copy import deepcopy
@@ -44,6 +48,28 @@ def set_seed(seed: int):
     torch.manual_seed(seed)
     if torch.cuda.is_available():
         torch.cuda.manual_seed_all(seed)
+
+
+def git_info(*args: str) -> str:
+    result = subprocess.run(
+        ["git", *args],
+        cwd=ROOT,
+        capture_output=True,
+        text=True,
+    )
+    return result.stdout.strip() if result.returncode == 0 else "unknown"
+
+
+def get_git_dirty() -> str:
+    result = subprocess.run(
+        ["git", "status", "--porcelain"],
+        cwd=ROOT,
+        capture_output=True,
+        text=True,
+    )
+    if result.returncode != 0:
+        return "unknown"
+    return str(bool(result.stdout.strip())).lower()
 
 
 class ReviewDataset(Dataset):
@@ -197,17 +223,60 @@ def save_confusion_matrices(y_true: np.ndarray, probs: np.ndarray, ood_idx: int,
     plt.close(fig)
 
 
+def log_training_metrics_to_mlflow(mlflow, run_dir: Path) -> None:
+    results_path = run_dir / "results.csv"
+    if not results_path.exists():
+        raise FileNotFoundError(results_path)
+
+    df = pd.read_csv(results_path)
+    metric_cols = ["train_loss", "val_loss", "val_f1_macro_3c", "val_acc_3c", "val_f1_neg", "val_f1_neu", "val_f1_pos", "ood_recall"]
+    available_cols = [c for c in metric_cols if c in df.columns]
+
+    for index, row in df.iterrows():
+        epoch = int(row["epoch"]) if "epoch" in df.columns else index + 1
+        for col in available_cols:
+            value = float(row[col])
+            if math.isfinite(value):
+                mlflow.log_metric(col, value, step=epoch)
+
+    if "val_f1_macro_3c" in df.columns:
+        best_idx = df["val_f1_macro_3c"].idxmax()
+        mlflow.log_metric("best_val_f1_macro_3c", float(df.loc[best_idx, "val_f1_macro_3c"]))
+        mlflow.log_metric("best_epoch", int(df.loc[best_idx, "epoch"]))
+
+
+def log_training_artifacts_to_mlflow(mlflow, run_dir: Path) -> None:
+    artifact_files = {
+        "results.csv": "metrics",
+        "confusion_matrix.png": "plots",
+        "confusion_matrix_normalized.png": "plots",
+        "args.yaml": "metadata",
+        "run_metadata.json": "metadata",
+    }
+    for filename, destination in artifact_files.items():
+        path = run_dir / filename
+        if path.is_file():
+            mlflow.log_artifact(str(path), artifact_path=destination)
+
+    for filename in ["best.pt", "last.pt"]:
+        path = run_dir / "weights" / filename
+        if path.is_file():
+            mlflow.log_artifact(str(path), artifact_path="model")
+
+
 def main():
-    ap = argparse.ArgumentParser(description="Automated BiGRU training with experiment tracking")
+    ap = argparse.ArgumentParser(description="Automated BiGRU training with experiment tracking & MLflow")
     ap.add_argument("--config", type=str, default=str(ROOT / "configs/config.yaml"))
     ap.add_argument("--sample", action="store_true", help="навчання на data/samples/sample_reviews.csv")
     ap.add_argument("--no-fasttext", action="store_true", help="без завантаження FastText (для тестів)")
     ap.add_argument("--epochs", type=int, default=None, help="перевизначити кількість епох")
     ap.add_argument("--batch-size", type=int, default=None, help="перевизначити batch size")
     ap.add_argument("--lr", type=float, default=None, help="перевизначити learning rate")
-    ap.add_argument("--project", type=str, default="runs/lab03_script", help="базова папка для експериментів")
+    ap.add_argument("--project", type=str, default="runs/lab04_script", help="базова папка для експериментів")
     ap.add_argument("--name", type=str, default=None, help="назва експерименту")
     ap.add_argument("--keep-prod-model", action="store_true", help="не перезаписувати models/sentiment_gru.pt")
+    ap.add_argument("--mlflow", action="store_true", help="увімкнути логування в MLflow (також активується через MLFLOW_TRACKING_URI)")
+    ap.add_argument("--experiment-name", type=str, default="Review-Sentiment-BiGRU-Automated", help="назва експерименту в MLflow")
     args = ap.parse_args()
 
     cfg = load_config(args.config)
@@ -258,6 +327,7 @@ def main():
     default_bs = min(cfg.training["batch_size"], max(8, len(train_df) // 4)) if args.sample else cfg.training["batch_size"]
     batch_size = args.batch_size if args.batch_size is not None else default_bs
     lr = args.lr if args.lr is not None else cfg.training["lr"]
+    epochs = args.epochs if args.epochs is not None else cfg.training["epochs"]
     collate_fn = make_collate_fn(cfg.data["pad_idx"])
 
     train_ds = ReviewDataset(train_df, stoi, cfg, apply_smoothing=True)
@@ -302,7 +372,6 @@ def main():
     )
     scheduler = torch.optim.lr_scheduler.ReduceLROnPlateau(optimizer, mode="max", factor=0.5, patience=2)
 
-    epochs = args.epochs if args.epochs is not None else cfg.training["epochs"]
     select_thr = cfg.training["select_entropy_thr"]
     y_val = val_df["y_final"].values
     best_f1, best_state, last_state, bad_epochs = -1.0, None, None, 0
@@ -408,6 +477,10 @@ def main():
     torch.save(last_ckpt, weights_dir / "last.pt")
     shutil.copy2(args.config, run_dir / "args.yaml")
 
+    tracking_uri = os.environ.get("MLFLOW_TRACKING_URI")
+    use_mlflow = args.mlflow or bool(tracking_uri)
+    mlflow_run_id = None
+
     metadata = {
         "created_at": datetime.now().isoformat(timespec="seconds"),
         "python_version": sys.version,
@@ -418,15 +491,77 @@ def main():
         "epochs": epochs,
         "batch_size": batch_size,
         "lr": lr,
+        "hidden_size": cfg.model["hidden_size"],
+        "num_layers": cfg.model["num_layers"],
+        "vocab_size": vocab_size,
         "device": str(device),
         "run_dir": str(run_dir.relative_to(ROOT)),
         "best_model_path": str((weights_dir / "best.pt").relative_to(ROOT)),
         "last_model_path": str((weights_dir / "last.pt").relative_to(ROOT)),
         "best_val_f1_macro_3c": round(best_f1, 6),
         "calibrated_ood_thr": ood_thr,
+        "mlflow_run_id": None,
     }
-    with (run_dir / "run_metadata.json").open("w", encoding="utf-8") as f:
+    meta_path = run_dir / "run_metadata.json"
+    with meta_path.open("w", encoding="utf-8") as f:
         json.dump(metadata, f, indent=2, ensure_ascii=False)
+
+    if use_mlflow:
+        import mlflow
+
+        if not tracking_uri:
+            local_mlflow_dir = ROOT / "data" / "mlflow-local"
+            local_mlflow_dir.mkdir(parents=True, exist_ok=True)
+            tracking_uri = f"sqlite:///{(local_mlflow_dir / 'mlflow.db').as_posix()}"
+
+        mlflow.set_tracking_uri(tracking_uri)
+        mlflow.set_experiment(args.experiment_name)
+
+        git_commit = git_info("rev-parse", "HEAD")
+        git_branch = git_info("branch", "--show-current")
+
+        with mlflow.start_run(run_name=exp_name) as run:
+            mlflow_run_id = run.info.run_id
+            metadata["mlflow_run_id"] = mlflow_run_id
+            with meta_path.open("w", encoding="utf-8") as f:
+                json.dump(metadata, f, indent=2, ensure_ascii=False)
+
+            mlflow.log_params({
+                "model": "BiGRUClassifier",
+                "epochs": epochs,
+                "batch_size": batch_size,
+                "lr": lr,
+                "hidden_size": cfg.model["hidden_size"],
+                "num_layers": cfg.model["num_layers"],
+                "emb_dim": cfg.embeddings["dim"],
+                "use_fasttext": not args.no_fasttext,
+                "vocab_size": vocab_size,
+                "max_len": max_len,
+                "seed": seed,
+            })
+
+            mlflow.set_tags({
+                "dataset.name": data_path.name,
+                "dataset.revision": git_commit,
+                "git.commit": git_commit,
+                "git.branch": git_branch,
+                "git.dirty": get_git_dirty(),
+                "model.family": "BiGRU",
+                "task": "sentiment_classification_ood",
+                "environment": "python-script",
+                "device": str(device),
+            })
+
+            log_training_metrics_to_mlflow(mlflow, run_dir)
+            for k, v in test_metrics.items():
+                if math.isfinite(float(v)):
+                    mlflow.log_metric(f"test_{k}", float(v))
+            mlflow.log_metric("calibrated_ood_thr", float(ood_thr))
+
+            log_training_artifacts_to_mlflow(mlflow, run_dir)
+
+        print(f"MLflow Tracking URI: {tracking_uri}")
+        print(f"MLflow Run ID: {mlflow_run_id}")
 
     if not args.keep_prod_model:
         model_path = ROOT / cfg.paths["model_artifact"]

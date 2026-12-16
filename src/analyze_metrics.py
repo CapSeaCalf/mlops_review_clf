@@ -1,7 +1,8 @@
-"""Автоматичний аналіз метрик навчання з results.csv (Лабораторна №3)."""
+"""Автоматичний аналіз метрик навчання з results.csv та відправка звітів у MLflow (ЛР №3–4)."""
 from argparse import ArgumentParser
 from pathlib import Path
 import json
+import os
 import matplotlib
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt
@@ -11,7 +12,8 @@ import pandas as pd
 def main():
     parser = ArgumentParser(description="Analyze training metrics from results.csv")
     parser.add_argument("--results", type=str, required=True, help="Шлях до results.csv")
-    parser.add_argument("--output-dir", type=str, default="artifacts/lab03/metrics", help="Папка для звітів і графіків")
+    parser.add_argument("--output-dir", type=str, default="artifacts/lab04/metrics", help="Папка для звітів і графіків")
+    parser.add_argument("--mlflow-run-id", type=str, default=None, help="ID запуску MLflow для прикріплення артефактів")
     args = parser.parse_args()
 
     results_path = Path(args.results)
@@ -80,6 +82,21 @@ def main():
 
     print(f"Збережено звіт: {json_path} та {csv_path}")
     print(json.dumps(summary, indent=2, ensure_ascii=False))
+
+    run_id = args.mlflow_run_id
+    if not run_id:
+        meta_path = results_path.parent / "run_metadata.json"
+        if meta_path.exists():
+            run_id = json.loads(meta_path.read_text(encoding="utf-8")).get("mlflow_run_id")
+
+    tracking_uri = os.environ.get("MLFLOW_TRACKING_URI")
+    if run_id and tracking_uri:
+        import mlflow
+
+        mlflow.set_tracking_uri(tracking_uri)
+        with mlflow.start_run(run_id=run_id):
+            mlflow.log_artifacts(str(output_dir), artifact_path="analysis")
+        print(f"Артефакти аналізу прикріплено до MLflow Run {run_id} (artifact_path='analysis')")
 
 
 if __name__ == "__main__":
